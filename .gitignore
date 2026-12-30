@@ -1,0 +1,11 @@
+node_modules/
+dist/
+data/
+.env
+.env.*
+!.env.example
+.dev.vars
+.wrangler/
+.cloud-attachments/
+*.log
+tsconfig.tsbuildinfo

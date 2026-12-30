@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: physiopal
+    runtime: node
+    plan: starter
+    region: singapore
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: 24
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: DATA_DIR
+        value: /var/data
+      - key: APP_ORIGIN
+        sync: false
+      - key: ADMIN_EMAILS
+        sync: false
+    disk:
+      name: physiopal-data
+      mountPath: /var/data
+      sizeGB: 1
