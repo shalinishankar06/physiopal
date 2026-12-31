@@ -1,4 +1,4 @@
-import { createReadStream } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import path from 'node:path';
@@ -92,9 +92,14 @@ function createStaticHandler(clientDir: string) {
 }
 
 async function main() {
+  const isHosted = Boolean(process.env.RENDER) || process.env.NODE_ENV === 'production';
   const port = Number(process.env.PORT ?? 3000);
-  const hostname = process.env.HOST ?? '127.0.0.1';
-  const dataDir = path.resolve(process.env.DATA_DIR ?? path.join(process.cwd(), 'data'));
+  // Hosted platforms must listen on all interfaces so the platform can reach the app.
+  const hostname = process.env.HOST?.trim() || (isHosted ? '0.0.0.0' : '127.0.0.1');
+  // Render provides the persistent disk at /var/data. Use it when mounted.
+  const renderDisk = '/var/data';
+  const defaultDataDir = existsSync(renderDisk) && isHosted ? renderDisk : path.join(process.cwd(), 'data');
+  const dataDir = path.resolve(process.env.DATA_DIR?.trim() || defaultDataDir);
   const clientDir = path.resolve(process.env.CLIENT_DIR ?? path.join(process.cwd(), 'dist', 'client'));
 
   const DB = createSqliteD1(process.env.DATABASE_PATH ?? path.join(dataDir, 'physiopal.sqlite'));
