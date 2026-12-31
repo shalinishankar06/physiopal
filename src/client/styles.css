@@ -830,6 +830,9 @@ a.simple-row:hover { background: var(--lavender-pale); transform: translateX(2px
 .timer-stage { display: flex; flex-direction: column; align-items: center; gap: 9px; text-align: center; background: var(--lavender-pale); border-radius: 18px; padding: 16px; }
 .timer-stage.timer-rest { background: var(--mint-pale); }
 .timer-stage.timer-duration { background: var(--peach-pale); }
+.pace-panel { display: flex; flex-direction: column; gap: 10px; text-align: left; background: var(--cream); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; }
+.pace-panel .check-row { align-items: flex-start; }
+.pace-grid { gap: 10px; }
 .timer-label { font-size: 0.76rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--charcoal-2); }
 .timer-ring { position: relative; width: 160px; height: 160px; display: grid; place-items: center; }
 .timer-ring svg { position: absolute; inset: 0; transform: rotate(0deg); }

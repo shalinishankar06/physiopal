@@ -104,7 +104,7 @@ function exercisePayload(f: ExerciseFormState) {
   };
 }
 
-function ExerciseEditor({ exercise, onClose, onSaved }: { exercise: Exercise | null; onClose: () => void; onSaved: () => Promise<void> | void }) {
+export function ExerciseEditor({ exercise, onClose, onSaved }: { exercise: Exercise | null; onClose: () => void; onSaved: (saved: Exercise | null) => Promise<void> | void }) {
   const [form, setForm] = useState<ExerciseFormState>(() => (exercise ? formFromExercise(exercise) : emptyExerciseForm()));
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -136,14 +136,17 @@ function ExerciseEditor({ exercise, onClose, onSaved }: { exercise: Exercise | n
     e.preventDefault();
     setBusy(true); setError(null); setSuccess(null); setUploadPercent(null);
     let targetId = exercise?.id ?? savedExerciseId;
+    let savedExercise: Exercise | null = exercise ?? null;
     try {
       let exerciseId = targetId;
       if (targetId) {
-        await api<{ exercise: Exercise }>(`/physio/exercises/${targetId}`, { method: 'PATCH', body: exercisePayload(form) });
+        const res = await api<{ exercise: Exercise }>(`/physio/exercises/${targetId}`, { method: 'PATCH', body: exercisePayload(form) });
+        savedExercise = res.exercise;
       } else {
         const res = await api<{ exercise: Exercise }>('/physio/exercises', { method: 'POST', body: exercisePayload(form) });
         exerciseId = res.exercise.id;
         targetId = exerciseId;
+        savedExercise = res.exercise;
         setSavedExerciseId(exerciseId);
       }
       let uploaded = false;
@@ -151,12 +154,13 @@ function ExerciseEditor({ exercise, onClose, onSaved }: { exercise: Exercise | n
         const fd = new FormData();
         fd.append('video', file);
         setUploadPercent(0);
-        await uploadWithProgress<{ exercise: Exercise }>(`/physio/exercises/${exerciseId}/video`, fd, setUploadPercent);
+        const res = await uploadWithProgress<{ exercise: Exercise }>(`/physio/exercises/${exerciseId}/video`, fd, setUploadPercent);
+        savedExercise = res.exercise;
         uploaded = true;
         setFile(null);
         if (fileRef.current) fileRef.current.value = '';
       }
-      await onSaved();
+      await onSaved(savedExercise);
       if (uploaded) {
         setSuccess('Video uploaded and saved.');
         setUploadPercent(null);
@@ -530,6 +534,7 @@ export function PhysioPlaylistEditorPage() {
   const [success, setSuccess] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [picker, setPicker] = useState('');
+  const [creatingExercise, setCreatingExercise] = useState(false);
 
   useEffect(() => {
     if (isNew) { setInitialized(true); return; }
@@ -665,9 +670,13 @@ export function PhysioPlaylistEditorPage() {
               ))}
             </select>
             <button type="button" className="btn btn-soft" onClick={addExercise} disabled={!picker}><Plus size={16} /> Add</button>
+            <button type="button" className="btn btn-ghost" onClick={() => setCreatingExercise(true)} disabled={selected.length >= MAX_EXERCISES_PER_ROUTINE}>
+              <Plus size={16} /> New exercise
+            </button>
           </div>
+          <p className="field-hint">Create a new exercise here, with its video. It is saved to your library and added to this playlist.</p>
           {available.length === 0 && allExercises.length === 0 && (
-            <p className="field-hint">Your library is empty. <Link to="/physio/exercises" className="text-link">Add an exercise first</Link>.</p>
+            <p className="field-hint">Your library is empty. Use “New exercise” above, or <Link to="/physio/exercises" className="text-link">open the exercise library</Link>.</p>
           )}
           {selectedItems.length === 0 ? (
             <EmptyState title="No exercises yet" text="Add exercises from your library above and arrange them in the order the patient should follow." />
@@ -704,6 +713,17 @@ export function PhysioPlaylistEditorPage() {
 
       {confirmDelete && (
         <ConfirmDialog title="Delete this playlist?" message="This removes the template permanently. Prescriptions created from it are not changed." confirmLabel="Delete playlist" danger busy={busy} onConfirm={() => void removePlaylist()} onCancel={() => setConfirmDelete(false)} />
+      )}
+      {creatingExercise && (
+        <ExerciseEditor
+          exercise={null}
+          onClose={() => setCreatingExercise(false)}
+          onSaved={async (saved) => {
+            await lib.load();
+            if (saved) setSelected((prev) => (prev.includes(saved.id) ? prev : [...prev, saved.id]));
+            setCreatingExercise(false);
+          }}
+        />
       )}
     </div>
   );
@@ -937,7 +957,7 @@ function DraftItemEditor({
 }
 
 function PrescriptionItemsCard({
-  items, setItems, exercises, allowRefresh, disabled, onError,
+  items, setItems, exercises, allowRefresh, disabled, onError, onExercisesChanged,
 }: {
   items: DraftItem[];
   setItems: (next: DraftItem[]) => void;
@@ -945,8 +965,10 @@ function PrescriptionItemsCard({
   allowRefresh: boolean;
   disabled: boolean;
   onError: (msg: string | null) => void;
+  onExercisesChanged?: () => Promise<void> | void;
 }) {
   const [picker, setPicker] = useState('');
+  const [creatingExercise, setCreatingExercise] = useState(false);
   const used = new Set(items.map((i) => i.exerciseId));
   const available = exercises.filter((e) => !used.has(e.id) && !e.archived);
 
@@ -1001,10 +1023,16 @@ function PrescriptionItemsCard({
             ))}
           </select>
           <button type="button" className="btn btn-soft" onClick={add} disabled={!picker}><Plus size={16} /> Add exercise</button>
+          <button type="button" className="btn btn-ghost" onClick={() => setCreatingExercise(true)} disabled={items.length >= MAX_EXERCISES_PER_ROUTINE}>
+            <Plus size={16} /> New exercise
+          </button>
         </div>
       )}
+      {!disabled && (
+        <p className="field-hint">Create a new exercise here, with its video. It is saved to your library and added to this routine.</p>
+      )}
       {available.length === 0 && exercises.length === 0 && (
-        <p className="field-hint">Your library is empty. <Link to="/physio/exercises" className="text-link">Add an exercise first</Link>.</p>
+        <p className="field-hint">Your library is empty. Use “New exercise” above, or <Link to="/physio/exercises" className="text-link">open the exercise library</Link>.</p>
       )}
       {items.length === 0 ? (
         <EmptyState title="No exercises added" text="Choose exercises from your library. Each one starts with your saved default sets, reps, holds and rest times, which you can adjust for this patient." />
@@ -1035,6 +1063,18 @@ function PrescriptionItemsCard({
             ))}
           </span>
         </p>
+      )}
+      {creatingExercise && !disabled && (
+        <ExerciseEditor
+          exercise={null}
+          onClose={() => setCreatingExercise(false)}
+          onSaved={async (saved) => {
+            await onExercisesChanged?.();
+            if (saved) setItems([...items, draftFromExercise(saved)]);
+            setCreatingExercise(false);
+            onError(null);
+          }}
+        />
       )}
     </section>
   );
@@ -1135,7 +1175,7 @@ export function PhysioPrescriptionEditorPage() {
           </div>
         </section>
 
-        <PrescriptionItemsCard items={items} setItems={setItems} exercises={lib.data.exercises} allowRefresh={false} disabled={false} onError={setError} />
+        <PrescriptionItemsCard items={items} setItems={setItems} exercises={lib.data.exercises} allowRefresh={false} disabled={false} onError={setError} onExercisesChanged={() => lib.load()} />
 
         <div className="sticky-actions">
           <button type="button" className="btn btn-ghost" onClick={() => navigate('/physio/prescriptions')} disabled={busy}>Cancel</button>
@@ -1283,6 +1323,7 @@ export function PhysioPrescriptionDetailPage() {
           allowRefresh={!archived}
           disabled={archived}
           onError={setError}
+          onExercisesChanged={() => lib.load()}
         />
 
         {!archived && (
