@@ -281,6 +281,60 @@ export function ExerciseEditor({ exercise, onClose, onSaved }: { exercise: Exerc
   );
 }
 
+/** Add or replace an exercise video without leaving the routine editor. */
+function InlineVideoUpload({ exercise, onUploaded }: { exercise: Exercise; onUploaded: () => Promise<void> | void }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [percent, setPercent] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function upload(file: File | null) {
+    setError(null);
+    if (!file) return;
+    const extensionTypes: Record<string, string> = {
+      mp4: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg', ogg: 'video/ogg', mov: 'video/quicktime',
+    };
+    const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
+    const type = file.type || extensionTypes[extension] || '';
+    const allowed = ['video/mp4', 'video/webm', 'video/ogg', 'video/quicktime'];
+    if (!allowed.includes(type)) { setError('Use an MP4, WebM, OGG or MOV video.'); return; }
+    if (file.size <= 0) { setError('This file is empty. Choose another video.'); return; }
+    if (file.size > MAX_VIDEO_BYTES) { setError(`This video is ${(file.size / (1024 * 1024)).toFixed(1)} MB. Videos must be 50 MB or smaller.`); return; }
+    setBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append('video', file);
+      setPercent(0);
+      await uploadWithProgress<{ exercise: Exercise }>(`/physio/exercises/${exercise.id}/video`, fd, setPercent);
+      await onUploaded();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+      setPercent(null);
+      if (inputRef.current) inputRef.current.value = '';
+    }
+  }
+
+  return (
+    <span className="inline-video">
+      <input
+        ref={inputRef}
+        type="file"
+        accept="video/mp4,video/webm,video/ogg,video/quicktime,.mp4,.webm,.ogv,.ogg,.mov"
+        hidden
+        disabled={busy}
+        onChange={(e) => void upload(e.target.files?.[0] ?? null)}
+      />
+      <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => inputRef.current?.click()}>
+        {busy ? `Uploading ${percent ?? 0}%` : exercise.video ? 'Replace video' : 'Add video'}
+      </button>
+      {percent !== null && <ProgressBar value={percent} tone="lavender" label="Video upload progress" />}
+      {error && <span className="field-error">{error}</span>}
+    </span>
+  );
+}
+
 export function PhysioExercisesPage() {
   const lib = useApi<{ exercises: Exercise[] }>('/physio/exercises?archived=all');
   const [filter, setFilter] = useState<ListFilter>('active');
@@ -666,7 +720,7 @@ export function PhysioPlaylistEditorPage() {
             <select className="input" value={picker} onChange={(e) => setPicker(e.target.value)} aria-label="Choose an exercise to add">
               <option value="">Choose an exercise from your library…</option>
               {available.map((ex) => (
-                <option key={ex.id} value={ex.id}>{ex.title} · {typeLabel[ex.exerciseType]} · {configSummary(ex)}</option>
+                <option key={ex.id} value={ex.id}>{ex.title} · {typeLabel[ex.exerciseType]} · {configSummary(ex)} · {ex.video ? 'with video' : 'no video'}</option>
               ))}
             </select>
             <button type="button" className="btn btn-soft" onClick={addExercise} disabled={!picker}><Plus size={16} /> Add</button>
@@ -692,7 +746,10 @@ export function PhysioPlaylistEditorPage() {
                       {ex.video && <span className="tag"><Video size={12} /> Video</span>}
                       {ex.archived && <span className="tag tag-peach">Archived</span>}
                     </div>
-                    <div className="ordered-meta"><strong>{configSummary(ex)}</strong></div>
+                    <div className="ordered-meta">
+                      <strong>{configSummary(ex)}</strong>
+                      {!ex.archived && <InlineVideoUpload exercise={ex} onUploaded={() => lib.load()} />}
+                    </div>
                   </div>
                   <div className="order-actions">
                     <button type="button" className="icon-btn" aria-label={`Move ${ex.title} up`} disabled={index === 0} onClick={() => move(ex.id, -1)}><ArrowUp size={15} /></button>
@@ -877,7 +934,7 @@ function payloadItem(d: DraftItem) {
 }
 
 function DraftItemEditor({
-  draft, index, exercises, onChange, onRemove, onToggleRefresh, disabled,
+  draft, index, exercises, onChange, onRemove, onToggleRefresh, disabled, onVideoChanged,
 }: {
   draft: DraftItem;
   index: number;
@@ -886,6 +943,7 @@ function DraftItemEditor({
   onRemove: () => void;
   onToggleRefresh: (on: boolean) => void;
   disabled: boolean;
+  onVideoChanged?: () => Promise<void> | void;
 }) {
   const live = exercises.find((e) => e.id === draft.exerciseId);
   const original = draft.original;
@@ -921,6 +979,14 @@ function DraftItemEditor({
       )}
       {draft.refreshFromLibrary && live && (
         <p className="snapshot-hint"><RefreshCw size={13} /> Title, description, instructions, video and type will refresh when you save. Check the values below and adjust if needed.</p>
+      )}
+      {live && !disabled && (
+        <div className="draft-video-row">
+          <span className="muted small">
+            {live.video ? <>Demonstration video: <strong>{live.video.filename}</strong></> : 'This exercise has no demonstration video yet.'}
+          </span>
+          <InlineVideoUpload exercise={live} onUploaded={() => onVideoChanged?.()} />
+        </div>
       )}
       <div className="draft-grid">
         <Field label="Sets"><input className="input" type="number" min={1} max={20} value={draft.sets} onChange={(e) => set('sets', e.target.value)} disabled={disabled} required /></Field>
@@ -1019,7 +1085,7 @@ function PrescriptionItemsCard({
           <select className="input" value={picker} onChange={(e) => setPicker(e.target.value)} aria-label="Choose an exercise to add">
             <option value="">Choose an exercise from your library…</option>
             {available.map((ex) => (
-              <option key={ex.id} value={ex.id}>{ex.title} · {typeLabel[ex.exerciseType]} · {configSummary(ex)}</option>
+              <option key={ex.id} value={ex.id}>{ex.title} · {typeLabel[ex.exerciseType]} · {configSummary(ex)} · {ex.video ? 'with video' : 'no video'}</option>
             ))}
           </select>
           <button type="button" className="btn btn-soft" onClick={add} disabled={!picker}><Plus size={16} /> Add exercise</button>
@@ -1048,6 +1114,7 @@ function PrescriptionItemsCard({
               onChange={(next) => update(draft.key, next)}
               onRemove={() => setItems(items.filter((d) => d.key !== draft.key))}
               onToggleRefresh={(on) => toggleRefresh(draft, on)}
+              onVideoChanged={onExercisesChanged}
             />
           ))}
         </ol>

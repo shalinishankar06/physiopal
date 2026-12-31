@@ -363,6 +363,9 @@ a.avatar:hover, a.avatar.is-active { border-color: var(--charcoal); }
 .ordered-main p { font-size: 0.88rem; color: var(--charcoal-2); }
 .ordered-meta { display: flex; flex-wrap: wrap; gap: 10px; font-size: 0.82rem; color: var(--muted); }
 .ordered-meta strong { color: var(--charcoal-2); }
+.inline-video { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.inline-video .progress { width: 90px; }
+.draft-video-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .ordered-instructions summary { font-size: 0.82rem; font-weight: 700; color: var(--lavender); cursor: pointer; margin-top: 2px; }
 .ordered-instructions p { margin-top: 6px; white-space: pre-line; }
 
