@@ -36,6 +36,8 @@ The repository includes `render.yaml`, which creates one Node web service with a
 
 The persistent disk is required. Without it, Render's ephemeral filesystem loses the SQLite database and uploaded videos on restart or redeploy. The `starter` plan includes disk support.
 
+If you use a manual Web Service instead of a Blueprint, add a disk in the Render dashboard with mount path `/var/data`, and set `DATA_DIR=/var/data` and `HOST=0.0.0.0`. Check the service logs at startup: it prints `Storage: persistent disk` when saving works. `GET /api/health` also shows `persistentStorage`.
+
 ## Checks
 
 ```bash

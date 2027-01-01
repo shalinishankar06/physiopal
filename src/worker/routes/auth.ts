@@ -78,7 +78,9 @@ async function buildMe(c: Context<AppEnv>): Promise<MeResponse> {
 }
 
 export function registerAuthRoutes(app: Hono<AppEnv>): void {
-  app.get('/api/health', (c) => c.json({ ok: true, service: 'physiopal' }));
+  app.get('/api/health', (c) =>
+    c.json({ ok: true, service: 'physiopal', persistentStorage: c.env.storagePersistent ?? null }),
+  );
 
   app.post('/api/auth/register', async (c) => {
     const body = await parseBody(c, registerSchema);

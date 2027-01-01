@@ -13,6 +13,8 @@ export interface Env {
   APP_ORIGIN?: string;
   /** Optional comma-separated administrator emails. */
   ADMIN_EMAILS?: string;
+  /** True when the data directory is on a persistent disk. */
+  storagePersistent?: boolean;
 }
 
 export interface AppVariables {

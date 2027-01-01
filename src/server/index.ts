@@ -1,4 +1,4 @@
-import { createReadStream, existsSync } from 'node:fs';
+import { createReadStream, existsSync, statSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import path from 'node:path';
@@ -91,6 +91,20 @@ function createStaticHandler(clientDir: string) {
   };
 }
 
+/**
+ * A Render persistent disk is a separate filesystem, so its device id differs
+ * from the root filesystem. If they match, the data directory is on the
+ * ephemeral filesystem and will be lost on every deploy or restart.
+ */
+function isOnPersistentDisk(dir: string): boolean {
+  if (process.platform !== 'linux') return true;
+  try {
+    return statSync(dir).dev !== statSync('/').dev;
+  } catch {
+    return false;
+  }
+}
+
 async function main() {
   const isHosted = Boolean(process.env.RENDER) || process.env.NODE_ENV === 'production';
   const port = Number(process.env.PORT ?? 3000);
@@ -104,6 +118,7 @@ async function main() {
 
   const DB = createSqliteD1(process.env.DATABASE_PATH ?? path.join(dataDir, 'physiopal.sqlite'));
   const FILES = createDiskFiles(path.join(dataDir, 'uploads'));
+  const persistent = isOnPersistentDisk(dataDir);
   await ensureSchema(DB);
 
   const env: Env = {
@@ -111,6 +126,7 @@ async function main() {
     FILES,
     APP_ORIGIN: process.env.APP_ORIGIN?.trim() || undefined,
     ADMIN_EMAILS: process.env.ADMIN_EMAILS?.trim() || undefined,
+    storagePersistent: persistent,
   };
 
   const api = createApi((request) => resolveAuthUser(request, DB));
@@ -134,6 +150,15 @@ async function main() {
   const server = serve({ fetch: fetchHandler, port, hostname }, (info) => {
     console.log(`PhysioPal is listening on http://${hostname}:${info.port}`);
     console.log(`Data directory: ${dataDir}`);
+    if (persistent) {
+      console.log('Storage: persistent disk. Accounts and videos are kept across deploys.');
+    } else {
+      console.warn(
+        'Storage: WARNING - the data directory is NOT on a persistent disk. ' +
+          'Accounts, patients, admin work and videos will be lost on every deploy or restart. ' +
+          'Attach a Render disk mounted at /var/data and set DATA_DIR=/var/data, or apply render.yaml.',
+      );
+    }
   }) as unknown as Server;
 
   // Large demonstration videos can take a while to upload on slow connections.
