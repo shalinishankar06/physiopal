@@ -1,6 +1,6 @@
 # PhysioPal
 
-PhysioPal is a multi-doctor physiotherapy exercise platform for patients, physiotherapists and platform administrators. It is a React 19 + Vite frontend served by a Hono Node server with SQLite and private video files stored on local disk.
+PhysioPal is a multi-doctor physiotherapy exercise platform for patients, physiotherapists and platform administrators. It is a React 19 + Vite frontend served by a Hono Node server. The database is Supabase Postgres when `DATABASE_URL` is set, or local SQLite otherwise. Private video files are stored on local disk.
 
 ## Local development
 
@@ -12,7 +12,7 @@ npm run build
 npm start
 ```
 
-Open `http://127.0.0.1:3000`. Data is stored in `./data` by default (`DATA_DIR` can change it).
+Open `http://127.0.0.1:3000`. Without `DATABASE_URL`, data is stored in a local SQLite file in `./data` (`DATA_DIR` can change it). With `DATABASE_URL`, the app uses Supabase Postgres and creates its tables on first start.
 
 For frontend hot reload, run `npm start` in one terminal and `npm run dev` in another. Vite runs on `http://127.0.0.1:5173` and proxies `/api` to port 3000.
 
@@ -23,20 +23,24 @@ For frontend hot reload, run `npm start` in one terminal and `npm run dev` in an
 - Later accounts choose Patient or Physiotherapist during onboarding.
 - Physiotherapists stay in "Verification in review" until an administrator verifies them from `/admin`.
 
-## Deployment on Render
+## Deployment on Render with Supabase
 
-The repository includes `render.yaml`, which creates one Node web service with a 1 GB persistent disk mounted at `/var/data`.
+The database runs on Supabase Postgres. Render runs the Node web service, and uploaded videos use a Render persistent disk.
 
-1. Push this project to a GitHub repository.
-2. In Render, choose **New → Blueprint**, select the repository and apply `render.yaml`.
-3. After the first deploy, open the service URL and create the first account. It becomes the administrator.
-4. Optional environment variables:
-   - `APP_ORIGIN`: your public URL, for example `https://physiopal.onrender.com`. Set it after Render gives you the URL to enforce strict same-origin checks.
-   - `ADMIN_EMAILS`: comma-separated emails allowed to become administrators.
+1. Create a Supabase project at `https://supabase.com`.
+2. In Supabase, open **Connect** (or **Project Settings → Database**) and copy the **Session pooler** connection string (port `5432`, host ends in `.pooler.supabase.com`). Replace `<password>` with your database password. Add `?sslmode=require` if it is not there.
+3. Push this project to GitHub and deploy it on Render (Blueprint `render.yaml`, or a manual Web Service).
+4. In Render → your service → **Environment**, add `DATABASE_URL` with the Supabase connection string. Keep `HOST=0.0.0.0`, `DATA_DIR=/var/data`, `NODE_ENV=production`.
+5. Add a Render disk mounted at `/var/data` (1 GB) so uploaded videos survive deploys.
+6. Deploy and check the **Logs**. It must print `Database: Supabase Postgres (DATABASE_URL)` and `Video storage: persistent disk`.
+7. Open the service URL and create the first account. It becomes the administrator. On later deploys, accounts, patients, prescriptions, admin work and videos stay.
 
-The persistent disk is required. Without it, Render's ephemeral filesystem loses the SQLite database and uploaded videos on restart or redeploy. The `starter` plan includes disk support.
-
-If you use a manual Web Service instead of a Blueprint, add a disk in the Render dashboard with mount path `/var/data`, and set `DATA_DIR=/var/data` and `HOST=0.0.0.0`. Check the service logs at startup: it prints `Storage: persistent disk` when saving works. `GET /api/health` also shows `persistentStorage`.
+Notes:
+   - The app creates its tables automatically in Supabase on first start. Do not run other migrations there.
+   - Use the pooler connection string. The direct `db.<ref>.supabase.co` host may not work on Render.
+   - Optional environment variables: `APP_ORIGIN` (your public URL, for strict same-origin checks), `ADMIN_EMAILS` (comma-separated admin emails).
+   - `GET /api/health` shows `persistentStorage: true` when `DATABASE_URL` is in use.
+   - Without a Render disk, the database still persists on Supabase, but uploaded video files are lost on restart.
 
 ## Checks
 

@@ -9,6 +9,7 @@ import type { Env } from '../worker/env';
 import { resolveAuthUser } from './auth';
 import { createSqliteD1 } from './d1';
 import { createDiskFiles } from './files';
+import { createPostgresD1 } from './postgres';
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -105,6 +106,22 @@ function isOnPersistentDisk(dir: string): boolean {
   }
 }
 
+async function ensureSchemaWithRetry(db: D1Database): Promise<void> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= 4; attempt += 1) {
+    try {
+      await ensureSchema(db);
+      return;
+    } catch (error) {
+      lastError = error;
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn(`[physiopal-server] Database setup attempt ${attempt} failed: ${message}`);
+      if (attempt < 4) await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+  }
+  throw lastError;
+}
+
 async function main() {
   const isHosted = Boolean(process.env.RENDER) || process.env.NODE_ENV === 'production';
   const port = Number(process.env.PORT ?? 3000);
@@ -116,17 +133,28 @@ async function main() {
   const dataDir = path.resolve(process.env.DATA_DIR?.trim() || defaultDataDir);
   const clientDir = path.resolve(process.env.CLIENT_DIR ?? path.join(process.cwd(), 'dist', 'client'));
 
-  const DB = createSqliteD1(process.env.DATABASE_PATH ?? path.join(dataDir, 'physiopal.sqlite'));
+  const databaseUrl = process.env.DATABASE_URL?.trim();
+  let sqlite: ReturnType<typeof createSqliteD1> | null = null;
+  let postgres: ReturnType<typeof createPostgresD1> | null = null;
+  let DB: D1Database;
+  if (databaseUrl) {
+    postgres = createPostgresD1(databaseUrl);
+    DB = postgres;
+  } else {
+    sqlite = createSqliteD1(process.env.DATABASE_PATH ?? path.join(dataDir, 'physiopal.sqlite'));
+    DB = sqlite;
+  }
   const FILES = createDiskFiles(path.join(dataDir, 'uploads'));
-  const persistent = isOnPersistentDisk(dataDir);
-  await ensureSchema(DB);
+  const diskPersistent = isOnPersistentDisk(dataDir);
+  const storagePersistent = Boolean(postgres) || diskPersistent;
+  await ensureSchemaWithRetry(DB);
 
   const env: Env = {
     DB,
     FILES,
     APP_ORIGIN: process.env.APP_ORIGIN?.trim() || undefined,
     ADMIN_EMAILS: process.env.ADMIN_EMAILS?.trim() || undefined,
-    storagePersistent: persistent,
+    storagePersistent,
   };
 
   const api = createApi((request) => resolveAuthUser(request, DB));
@@ -149,13 +177,17 @@ async function main() {
 
   const server = serve({ fetch: fetchHandler, port, hostname }, (info) => {
     console.log(`PhysioPal is listening on http://${hostname}:${info.port}`);
-    console.log(`Data directory: ${dataDir}`);
-    if (persistent) {
-      console.log('Storage: persistent disk. Accounts and videos are kept across deploys.');
+    if (postgres) {
+      console.log('Database: Supabase Postgres (DATABASE_URL). Accounts and work are kept across deploys.');
+    } else {
+      console.log(`Database: local SQLite at ${dataDir}. Set DATABASE_URL to use Supabase Postgres.`);
+    }
+    console.log(`Video storage directory: ${dataDir}`);
+    if (diskPersistent) {
+      console.log('Video storage: persistent disk. Uploaded videos are kept across deploys.');
     } else {
       console.warn(
-        'Storage: WARNING - the data directory is NOT on a persistent disk. ' +
-          'Accounts, patients, admin work and videos will be lost on every deploy or restart. ' +
+        'Video storage: WARNING - uploaded videos are NOT on a persistent disk and will be lost on every deploy or restart. ' +
           'Attach a Render disk mounted at /var/data and set DATA_DIR=/var/data, or apply render.yaml.',
       );
     }
@@ -168,12 +200,17 @@ async function main() {
 
   const shutdown = () => {
     server.close(() => {
-      try {
-        DB.close();
-      } catch {
-        // Ignore close errors during shutdown.
+      const done = () => process.exit(0);
+      if (postgres) {
+        postgres.close().then(done).catch(done);
+      } else {
+        try {
+          sqlite?.close();
+        } catch {
+          // Ignore close errors during shutdown.
+        }
+        done();
       }
-      process.exit(0);
     });
     setTimeout(() => process.exit(1), 10_000).unref();
   };

@@ -66,6 +66,8 @@ export function parseQuery<T extends z.ZodTypeAny>(c: Context, schema: T): z.inf
 
 /** Empty strings become null for optional numeric fields; null is allowed. */
 export function isUniqueViolation(error: unknown): boolean {
+  const code = typeof error === 'object' && error !== null && 'code' in error ? String((error as { code?: unknown }).code) : '';
+  if (code === '23505') return true;
   const message = error instanceof Error ? error.message : String(error);
-  return /UNIQUE constraint failed|SQLITE_CONSTRAINT_UNIQUE|D1_ERROR: UNIQUE/i.test(message);
+  return /UNIQUE constraint failed|SQLITE_CONSTRAINT_UNIQUE|D1_ERROR: UNIQUE|duplicate key value violates unique constraint/i.test(message);
 }
